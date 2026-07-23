@@ -1,0 +1,255 @@
+# ==============================================================
+# Kubernetes Deployment — Backup Service
+# Complete K8s manifests for a data protection microservice
+# ==============================================================
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: backup-system
+  labels:
+    app: backup-platform
+
+---
+# ---- ConfigMap: Non-sensitive configuration ----
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-config
+  namespace: backup-system
+data:
+  LOG_LEVEL: "info"
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DB_NAME: "backup_catalog"
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  KAFKA_BROKERS: "kafka-service:9092"
+  STORAGE_BACKEND: "s3"
+  S3_BUCKET: "enterprise-backups"
+  MAX_CONCURRENT_JOBS: "50"
+  DEDUP_ENABLED: "true"
+  ENCRYPTION_ENABLED: "true"
+
+---
+# ---- Secret: Sensitive configuration ----
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup-secrets
+  namespace: backup-system
+type: Opaque
+data:
+  DB_PASSWORD: c2VjcmV0MTIz                    # base64: secret123
+  ENCRYPTION_KEY: YWVzLTI1Ni1lbmNyeXB0aW9u    # base64: aes-256-encryption
+  S3_ACCESS_KEY: bWluaW9hZG1pbg==              # base64: minioadmin
+  S3_SECRET_KEY: bWluaW9hZG1pbjEyMw==          # base64: minioadmin123
+
+---
+# ---- Deployment: Backup API Service ----
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup-api
+  namespace: backup-system
+  labels:
+    app: backup-api
+    component: api
+    version: v1.2.3
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backup-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: backup-api
+        version: v1.2.3
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: backup-api-sa
+      terminationGracePeriodSeconds: 60
+
+      containers:
+        - name: backup-api
+          image: registry.company.com/backup-service:v1.2.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: grpc
+              containerPort: 50051
+              protocol: TCP
+
+          # Environment from ConfigMap + Secrets
+          envFrom:
+            - configMapRef:
+                name: backup-config
+            - secretRef:
+                name: backup-secrets
+
+          # Resource management
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+
+          # Liveness: Is the container alive?
+          # Failures cause restart
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          # Readiness: Is the container ready for traffic?
+          # Failures remove from service endpoints
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          # Startup: For slow-starting containers
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            failureThreshold: 30
+            periodSeconds: 10
+
+          # Volume mounts
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: backup-scratch
+              mountPath: /scratch
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: backup-scratch
+          emptyDir:
+            sizeLimit: 10Gi
+
+---
+# ---- Service: ClusterIP for internal access ----
+apiVersion: v1
+kind: Service
+metadata:
+  name: backup-api-service
+  namespace: backup-system
+  labels:
+    app: backup-api
+spec:
+  type: ClusterIP
+  selector:
+    app: backup-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+      protocol: TCP
+
+---
+# ---- Ingress: External HTTP routing ----
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backup-api-ingress
+  namespace: backup-system
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/proxy-body-size: "500m"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - backup-api.company.com
+      secretName: backup-api-tls
+  rules:
+    - host: backup-api.company.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backup-api-service
+                port:
+                  number: 80
+
+---
+# ---- HPA: Horizontal Pod Autoscaler ----
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backup-api-hpa
+  namespace: backup-system
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backup-api
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+
+---
+# ---- ServiceAccount ----
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup-api-sa
+  namespace: backup-system
+
+---
+# ---- PodDisruptionBudget: Ensure availability during updates ----
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backup-api-pdb
+  namespace: backup-system
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: backup-api

@@ -1,0 +1,191 @@
+// Package configwave.api.v1 defines the configuration management API.
+//
+// This is the core API for creating, reading, updating, and deleting
+// configuration items in the ConfigWave distributed config distribution system.
+syntax = "proto3";
+
+package configwave.api.v1;
+
+option go_package = "github.com/configwave/configwave/api/v1;apiv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/struct.proto";
+
+// ConfigItem represents a single configuration entry in the system.
+// Each config item is versioned, labeled, and namespaced for multi-tenant support.
+message ConfigItem {
+  // Unique identifier for this config item (auto-generated if not provided).
+  string id = 1;
+
+  // Namespace for logical grouping (e.g., "proxy", "cache", "loadbalancer").
+  string namespace = 2;
+
+  // Key within the namespace (e.g., "upstream/backend-pool-1").
+  string key = 3;
+
+  // The configuration value as raw bytes (can be JSON, YAML, TOML, or plain text).
+  bytes value = 4;
+
+  // Content type of the value (e.g., "application/json", "application/yaml").
+  string content_type = 5;
+
+  // Monotonically increasing version number for this key.
+  int64 version = 6;
+
+  // Labels for targeting and filtering (e.g., {"region": "us-east", "role": "proxy"}).
+  map<string, string> labels = 7;
+
+  // Hash of the value for integrity verification (SHA-256).
+  string checksum = 8;
+
+  // Who created or last modified this config.
+  string modified_by = 9;
+
+  // Timestamps for auditing.
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+
+  // Optional metadata for extensibility.
+  map<string, string> metadata = 12;
+}
+
+// ConfigFilter defines criteria for listing/searching config items.
+message ConfigFilter {
+  // Filter by namespace (exact match).
+  string namespace = 1;
+
+  // Filter by key prefix (e.g., "upstream/" matches "upstream/pool-1").
+  string key_prefix = 2;
+
+  // Filter by labels (AND logic — all labels must match).
+  map<string, string> labels = 3;
+
+  // Pagination: maximum number of items to return.
+  int32 limit = 4;
+
+  // Pagination: offset token for the next page.
+  string page_token = 5;
+}
+
+// --- Request/Response Messages ---
+
+message CreateConfigRequest {
+  string namespace = 1;
+  string key = 2;
+  bytes value = 3;
+  string content_type = 4;
+  map<string, string> labels = 5;
+  map<string, string> metadata = 6;
+  string modified_by = 7;
+}
+
+message CreateConfigResponse {
+  ConfigItem item = 1;
+}
+
+message GetConfigRequest {
+  string namespace = 1;
+  string key = 2;
+  // Optional: specific version to retrieve. 0 = latest.
+  int64 version = 3;
+}
+
+message GetConfigResponse {
+  ConfigItem item = 1;
+}
+
+message UpdateConfigRequest {
+  string namespace = 1;
+  string key = 2;
+  bytes value = 3;
+  string content_type = 4;
+  map<string, string> labels = 5;
+  map<string, string> metadata = 6;
+  string modified_by = 7;
+  // Expected version for optimistic concurrency control.
+  // If set, the update will fail if the current version doesn't match.
+  int64 expected_version = 8;
+}
+
+message UpdateConfigResponse {
+  ConfigItem item = 1;
+}
+
+message DeleteConfigRequest {
+  string namespace = 1;
+  string key = 2;
+  string modified_by = 3;
+}
+
+message DeleteConfigResponse {
+  bool deleted = 1;
+}
+
+message ListConfigRequest {
+  ConfigFilter filter = 1;
+}
+
+message ListConfigResponse {
+  repeated ConfigItem items = 1;
+  string next_page_token = 2;
+  int32 total_count = 3;
+}
+
+message ConfigHistoryRequest {
+  string namespace = 1;
+  string key = 2;
+  int32 limit = 3;
+}
+
+message ConfigHistoryResponse {
+  repeated ConfigItem versions = 1;
+}
+
+// --- Watch Messages ---
+
+// WatchRequest subscribes to config changes matching the filter.
+message WatchConfigRequest {
+  ConfigFilter filter = 1;
+}
+
+// WatchEvent represents a single config change event.
+message WatchConfigResponse {
+  enum EventType {
+    EVENT_TYPE_UNSPECIFIED = 0;
+    EVENT_TYPE_CREATED = 1;
+    EVENT_TYPE_UPDATED = 2;
+    EVENT_TYPE_DELETED = 3;
+  }
+
+  EventType event_type = 1;
+  ConfigItem item = 2;
+  // The previous version of the item (for updates/deletes).
+  ConfigItem previous_item = 3;
+  google.protobuf.Timestamp event_time = 4;
+}
+
+// --- Service Definition ---
+
+// ConfigService provides CRUD operations for configuration items.
+service ConfigService {
+  // Create a new config item.
+  rpc CreateConfig(CreateConfigRequest) returns (CreateConfigResponse);
+
+  // Get a config item by namespace and key.
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+
+  // Update an existing config item.
+  rpc UpdateConfig(UpdateConfigRequest) returns (UpdateConfigResponse);
+
+  // Delete a config item.
+  rpc DeleteConfig(DeleteConfigRequest) returns (DeleteConfigResponse);
+
+  // List config items matching a filter.
+  rpc ListConfig(ListConfigRequest) returns (ListConfigResponse);
+
+  // Get version history for a config item.
+  rpc GetConfigHistory(ConfigHistoryRequest) returns (ConfigHistoryResponse);
+
+  // Watch for config changes (server-streaming).
+  rpc WatchConfig(WatchConfigRequest) returns (stream WatchConfigResponse);
+}

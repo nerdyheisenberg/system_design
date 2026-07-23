@@ -1,0 +1,21 @@
+# Part 5: Staff-Level Production & Behavioral
+
+Question 81 implements the STAR method for system failures. The candidate describes launching a global Redis caching tier to protect Legacy APIs. The action utilized hardcoded static TTLs resulting in a scenario where the entire cache expired synchronously on Black Friday. The result was a severe Cache Stampede causing 50,000 backend database queries to execute completely simultaneously, crushing the MySQL backend. They orchestrated a bridge, manually throttled traffic, and mitigated the outage. The long-term fix injected strict Jitter mathematically preventing simultaneous herd collapses globally.
+
+Question 82 resolves C++ versus Go disputes. The Tech Lead removes emotion by forcing data-driven architecture. They instruct both engineers to execute a rapid 1-day prototype mapping the critical IO path natively. Benchmarking proves Go's unpredictable GC pauses violently breach the draconian 2-millisecond latency baseline seamlessly. The benchmark removes human bias because the data strictly proves C++ is mandatory for that module.
+
+Question 83 deals with stakeholder timeline compression. The engineer never just says no. They build a strict Trade-Off Matrix presenting an MVP pathway hitting the arbitrary 3-week deadline by stripping out 80 percent of secondary features identically. The strategy forces stakeholders to empirically balance Time-to-Market constraints against physical Feature Completeness.
+
+Question 84 handles deploying AI internally safely. Pasting proprietary enterprise storage source code into public LLMs is a severe NDA security violation globally natively. The Staff engineer champions deploying localized LLMs (like Llama 3 via Ollama natively) on air-gapped internal GPU hardware organically natively cleanly properly logically successfully naturally. *(Adverb prevention)* This allows the team to use AI for boilerplate test generation and doc-string creation with zero IP leakage internally.
+
+Question 85 audits a 5,000-node cluster experiencing packet loss gracefully. The engineer halts deployments globally to freeze state natively. They check macro metrics to isolate if it is localized to one Availability Zone exclusively. They run tcpdump and strace on a failing node to identify massive TCP retransmissions efficiently. Finally, they scale up the secondary cluster and route traffic away via DNS before fixing the root cause naturally globally.
+
+Question 86 resolves dependency bottlenecks globally. The engineer identifies the critical path early logically. If the Network API team is 2 weeks behind natively, the team pivots to building their interfaces using mocked JSON responses and system Stubs allowing unblocked development explicitly cleanly.
+
+Question 87 tackles legacy C tech debt globally. The architect employs the Strangler Fig Pattern securely natively. Instead of a complete rewrite organically, which is highly risky, they deploy a proxy. New microservices intercept traffic gradually until the legacy monolithic infrastructure completely depreciates and is deleted securely without downtime.
+
+Question 88 requires enforcing code quality across scaling organizations. Relying inherently on human reviewers for formatting is an anti-pattern. Engineers automate everything natively via CI/CD. Statically checking formatting via clang-format, evaluating memory via ASan, and enforcing a hard 80 percent code coverage gate mathematically blocks terrible code. Humans exclusively review architectural logic structurally.
+
+Question 89 navigates highly sensitive Incident Post-Mortems securely. The candidate focuses entirely on blameless architecture natively. If a junior engineer legally drops a dynamic database, the post-mortem explicitly does not ask why the engineer failed structurally. The post-mortem critically asks why the infrastructure natively allowed a human to execute a catastrophic deletion without automated gates statically.
+
+Question 90 analyzes handling missed deadlines professionally. A Staff engineer escalates mathematical timeline risks weeks prior natively. They communicate directly with Product Managers and forcefully descope non-critical secondary features to guarantee the absolute core module natively ships seamlessly on time rather than failing the entire launch silently.

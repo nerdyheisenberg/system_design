@@ -1,0 +1,120 @@
+syntax = "proto3";
+
+package backup;
+
+option go_package = "github.com/rohit/backup-service/pb";
+
+import "google/protobuf/timestamp.proto";
+
+// ============================================================
+// Backup Service — gRPC Service Definition
+// A production-grade example of gRPC for data protection
+// ============================================================
+
+// The backup service manages backup and restore operations
+service BackupService {
+    // Unary: Create a new backup job
+    rpc CreateBackupJob(CreateBackupJobRequest) returns (BackupJob);
+
+    // Unary: Get backup job status
+    rpc GetBackupJob(GetBackupJobRequest) returns (BackupJob);
+
+    // Server streaming: Stream backup progress updates
+    rpc WatchBackupProgress(WatchProgressRequest) returns (stream BackupProgress);
+
+    // Client streaming: Upload backup data chunks
+    rpc UploadBackupData(stream DataChunk) returns (UploadResponse);
+
+    // Bidirectional streaming: Real-time backup monitoring
+    rpc MonitorCluster(stream ClusterHeartbeat) returns (stream ClusterStatus);
+}
+
+// ============================================================
+// Messages
+// ============================================================
+
+enum BackupType {
+    BACKUP_TYPE_UNSPECIFIED = 0;
+    BACKUP_TYPE_FULL = 1;
+    BACKUP_TYPE_INCREMENTAL = 2;
+    BACKUP_TYPE_DIFFERENTIAL = 3;
+}
+
+enum BackupStatus {
+    BACKUP_STATUS_UNSPECIFIED = 0;
+    BACKUP_STATUS_QUEUED = 1;
+    BACKUP_STATUS_RUNNING = 2;
+    BACKUP_STATUS_COMPLETED = 3;
+    BACKUP_STATUS_FAILED = 4;
+    BACKUP_STATUS_CANCELLED = 5;
+}
+
+message CreateBackupJobRequest {
+    string source_path = 1;
+    string destination = 2;
+    BackupType type = 3;
+    string policy_id = 4;
+    bool enable_dedup = 5;
+    bool enable_encryption = 6;
+    map<string, string> labels = 7;
+}
+
+message GetBackupJobRequest {
+    string job_id = 1;
+}
+
+message BackupJob {
+    string job_id = 1;
+    string source_path = 2;
+    string destination = 3;
+    BackupType type = 4;
+    BackupStatus status = 5;
+    int64 total_bytes = 6;
+    int64 bytes_transferred = 7;
+    double dedup_ratio = 8;
+    google.protobuf.Timestamp created_at = 9;
+    google.protobuf.Timestamp completed_at = 10;
+    string error_message = 11;
+}
+
+message WatchProgressRequest {
+    string job_id = 1;
+}
+
+message BackupProgress {
+    string job_id = 1;
+    double percent_complete = 2;
+    int64 bytes_per_second = 3;
+    string current_file = 4;
+    google.protobuf.Timestamp estimated_completion = 5;
+}
+
+message DataChunk {
+    string job_id = 1;
+    bytes data = 2;
+    int64 offset = 3;
+    string checksum = 4;  // SHA-256 of this chunk
+}
+
+message UploadResponse {
+    int64 total_bytes_received = 1;
+    int64 chunks_received = 2;
+    int64 chunks_deduped = 3;  // Chunks skipped via dedup
+    bool success = 4;
+}
+
+message ClusterHeartbeat {
+    string node_id = 1;
+    double cpu_usage = 2;
+    double memory_usage = 3;
+    int64 disk_free_bytes = 4;
+    int32 active_jobs = 5;
+}
+
+message ClusterStatus {
+    string node_id = 1;
+    bool healthy = 2;
+    string message = 3;
+    int32 total_nodes = 4;
+    int32 healthy_nodes = 5;
+}

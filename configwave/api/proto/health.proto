@@ -1,0 +1,108 @@
+// Package configwave.health.v1 defines the health checking API.
+//
+// Provides standard health check endpoints for operational monitoring
+// of the ConfigWave control plane and connected agents.
+syntax = "proto3";
+
+package configwave.health.v1;
+
+option go_package = "github.com/configwave/configwave/api/v1;apiv1";
+
+import "google/protobuf/timestamp.proto";
+
+// HealthCheckRequest specifies which component to check.
+message HealthCheckRequest {
+  // Optional: specific component to check (e.g., "etcd", "distribution_engine").
+  // Empty string checks the overall system health.
+  string component = 1;
+}
+
+// HealthCheckResponse reports the health of the requested component.
+message HealthCheckResponse {
+  enum ServingStatus {
+    SERVING_STATUS_UNSPECIFIED = 0;
+    SERVING_STATUS_SERVING = 1;
+    SERVING_STATUS_NOT_SERVING = 2;
+    SERVING_STATUS_MAINTENANCE = 3;
+  }
+
+  ServingStatus status = 1;
+
+  // Individual component health statuses.
+  repeated ComponentHealth components = 2;
+
+  // Server uptime.
+  int64 uptime_seconds = 3;
+
+  // Server version.
+  string version = 4;
+
+  google.protobuf.Timestamp checked_at = 5;
+}
+
+// ComponentHealth reports the health of a single component.
+message ComponentHealth {
+  string name = 1;
+
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_HEALTHY = 1;
+    STATUS_DEGRADED = 2;
+    STATUS_UNHEALTHY = 3;
+  }
+
+  Status status = 2;
+
+  // Human-readable message about the component's state.
+  string message = 3;
+
+  // Optional latency measurement for the component (e.g., etcd round-trip).
+  int64 latency_ms = 4;
+
+  google.protobuf.Timestamp last_checked = 5;
+}
+
+// SystemStatsRequest requests system-wide statistics.
+message SystemStatsRequest {}
+
+// SystemStatsResponse provides system-wide operational statistics.
+message SystemStatsResponse {
+  // Number of connected agents.
+  int32 connected_agents = 1;
+
+  // Total number of config items.
+  int64 total_configs = 2;
+
+  // Total namespaces.
+  int32 total_namespaces = 3;
+
+  // Config changes in the last hour.
+  int64 changes_last_hour = 4;
+
+  // Distribution latency (p50, p95, p99) in milliseconds.
+  int64 distribution_latency_p50_ms = 5;
+  int64 distribution_latency_p95_ms = 6;
+  int64 distribution_latency_p99_ms = 7;
+
+  // Number of configs pending distribution.
+  int64 pending_distributions = 8;
+
+  // Number of reconciliation drift events detected.
+  int64 drift_events_total = 9;
+
+  google.protobuf.Timestamp collected_at = 10;
+}
+
+// --- Service Definition ---
+
+// HealthService provides health checking and system statistics.
+service HealthService {
+  // Check the health of the system or a specific component.
+  rpc Check(HealthCheckRequest) returns (HealthCheckResponse);
+
+  // Stream health updates (for dashboards).
+  rpc Watch(HealthCheckRequest) returns (stream HealthCheckResponse);
+
+  // Get system-wide statistics.
+  rpc GetSystemStats(SystemStatsRequest) returns (SystemStatsResponse);
+}

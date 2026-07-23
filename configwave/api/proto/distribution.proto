@@ -1,0 +1,202 @@
+// Package configwave.distribution.v1 defines the config distribution streaming API.
+//
+// This is the core distribution protocol used by data plane agents to receive
+// real-time config updates from the control plane. It uses bidirectional
+// gRPC streaming for efficient, low-latency config propagation.
+syntax = "proto3";
+
+package configwave.distribution.v1;
+
+option go_package = "github.com/configwave/configwave/api/v1;apiv1";
+
+import "google/protobuf/timestamp.proto";
+
+// AgentInfo describes a data plane agent connecting to the distribution engine.
+message AgentInfo {
+  // Unique agent identifier (typically hostname or pod name).
+  string agent_id = 1;
+
+  // Agent version for compatibility checking.
+  string agent_version = 2;
+
+  // Labels describing this agent's role and location.
+  // Used by the targeting system to determine which configs to push.
+  // e.g., {"role": "proxy", "region": "us-east", "cluster": "prod-1"}
+  map<string, string> labels = 3;
+
+  // Namespaces this agent is interested in.
+  // Empty means all namespaces.
+  repeated string subscribed_namespaces = 4;
+
+  // The agent's current config state (for reconciliation).
+  // Maps "namespace/key" -> version number.
+  map<string, int64> current_state = 5;
+
+  // Agent hostname.
+  string hostname = 6;
+
+  // Agent IP address.
+  string ip_address = 7;
+}
+
+// SubscribeRequest is sent by the agent to initiate or maintain
+// the config distribution stream.
+message SubscribeRequest {
+  oneof request_type {
+    // Initial subscription request with agent info.
+    AgentInfo subscribe = 1;
+
+    // Acknowledgement that a config update was successfully applied.
+    ConfigAck ack = 2;
+
+    // Heartbeat to keep the stream alive.
+    Heartbeat heartbeat = 3;
+
+    // Agent reports its full state for reconciliation.
+    StateReport state_report = 4;
+  }
+}
+
+// ConfigAck acknowledges that the agent has applied a config update.
+message ConfigAck {
+  // The config item that was acknowledged.
+  string namespace = 1;
+  string key = 2;
+  int64 version = 3;
+
+  // Whether the config was applied successfully.
+  bool success = 4;
+
+  // Error message if the config application failed.
+  string error_message = 5;
+
+  // Time taken to apply the config (for latency tracking).
+  int64 apply_duration_ms = 6;
+}
+
+// Heartbeat keeps the stream alive and reports agent health.
+message Heartbeat {
+  google.protobuf.Timestamp timestamp = 1;
+
+  // Agent's current resource usage (for capacity planning).
+  AgentStatus status = 2;
+}
+
+// AgentStatus reports the agent's current health and resource state.
+message AgentStatus {
+  enum HealthState {
+    HEALTH_STATE_UNSPECIFIED = 0;
+    HEALTH_STATE_HEALTHY = 1;
+    HEALTH_STATE_DEGRADED = 2;
+    HEALTH_STATE_UNHEALTHY = 3;
+  }
+
+  HealthState health = 1;
+
+  // Number of configs currently applied.
+  int32 active_configs = 2;
+
+  // CPU usage percentage (0-100).
+  float cpu_usage = 3;
+
+  // Memory usage in bytes.
+  int64 memory_bytes = 4;
+
+  // Uptime in seconds.
+  int64 uptime_seconds = 5;
+}
+
+// StateReport is a full dump of the agent's current config state.
+// Used during reconciliation to detect drift.
+message StateReport {
+  // Maps "namespace/key" -> version number for all configs the agent has.
+  map<string, int64> config_versions = 1;
+
+  // Maps "namespace/key" -> checksum for integrity verification.
+  map<string, string> config_checksums = 2;
+
+  google.protobuf.Timestamp reported_at = 3;
+}
+
+// DistributeResponse is sent by the control plane to push config updates
+// to connected agents.
+message DistributeResponse {
+  oneof response_type {
+    // A config update to apply.
+    ConfigUpdate config_update = 1;
+
+    // A config deletion notice.
+    ConfigDelete config_delete = 2;
+
+    // A full config snapshot (for initial sync or reconciliation).
+    ConfigSnapshot snapshot = 3;
+
+    // Server heartbeat response.
+    Heartbeat heartbeat = 4;
+
+    // Reconciliation request — asks agent to report its full state.
+    ReconcileRequest reconcile = 5;
+  }
+}
+
+// ConfigUpdate pushes a single config change to the agent.
+message ConfigUpdate {
+  string namespace = 1;
+  string key = 2;
+  bytes value = 3;
+  string content_type = 4;
+  int64 version = 5;
+  string checksum = 6;
+  map<string, string> labels = 7;
+  map<string, string> metadata = 8;
+
+  // Priority level for ordering concurrent updates.
+  enum Priority {
+    PRIORITY_UNSPECIFIED = 0;
+    PRIORITY_LOW = 1;
+    PRIORITY_NORMAL = 2;
+    PRIORITY_HIGH = 3;
+    PRIORITY_CRITICAL = 4;
+  }
+  Priority priority = 9;
+
+  // Whether the agent must acknowledge this update.
+  bool require_ack = 10;
+}
+
+// ConfigDelete notifies the agent that a config has been removed.
+message ConfigDelete {
+  string namespace = 1;
+  string key = 2;
+  int64 version = 3;
+}
+
+// ConfigSnapshot is a batch of configs sent during initial sync.
+message ConfigSnapshot {
+  repeated ConfigUpdate configs = 1;
+
+  // Whether this is the final batch of the snapshot.
+  bool is_complete = 2;
+
+  // Snapshot sequence number (for multi-batch snapshots).
+  int32 sequence = 3;
+  int32 total_sequences = 4;
+}
+
+// ReconcileRequest asks the agent to report its full state.
+message ReconcileRequest {
+  // Unique ID for this reconciliation cycle.
+  string reconcile_id = 1;
+  google.protobuf.Timestamp requested_at = 2;
+}
+
+// --- Service Definition ---
+
+// DistributionService handles the real-time config distribution to agents.
+// Uses bidirectional streaming for efficient, low-latency communication.
+service DistributionService {
+  // Subscribe establishes a bidirectional stream between an agent and
+  // the distribution engine. The agent sends subscription info and acks,
+  // while the server pushes config updates.
+  rpc Subscribe(stream SubscribeRequest) returns (stream DistributeResponse);
+}
